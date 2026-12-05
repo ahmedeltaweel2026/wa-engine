@@ -3,6 +3,7 @@
 import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
+import readline from 'node:readline';
 
 const API_KEY = 'AIzaSyCftEdSY2LSpkiMBZ-Y7FNiRaItcRkE3no';
 const PROJECT = 'agenda-estedaa';
@@ -116,6 +117,20 @@ async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
   sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
   sock.ev.on('creds.update', saveCreds);
+  if (!state.creds.registered) {
+    setTimeout(async () => {
+      try {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        const num = await new Promise(res => rl.question('\nاكتب رقم الواتساب اللي هيبعت (بصيغة دولية من غير +، مثال 201xxxxxxxxx): ', a => { rl.close(); res(a); }));
+        const clean = String(num || '').replace(/\D/g, '');
+        if (clean) {
+          const code = await sock.requestPairingCode(clean);
+          console.log('\n===== كود الربط: ' + code + ' =====');
+          console.log('في واتساب الرقم ده: الإعدادات ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب الكود\n');
+        }
+      } catch (e) { console.log('مشكلة في كود الربط:', e.message); }
+    }, 3000);
+  }
   sock.ev.on('connection.update', (u) => {
     const { connection, lastDisconnect, qr } = u;
     if (qr) {
