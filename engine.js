@@ -85,6 +85,8 @@ function todayStr() {
 let sock = null;
 let connected = false;
 let busy = false;
+let pairingRequested = false;
+let timerStarted = false;
 
 async function tick() {
   if (!connected || busy) return;
@@ -105,7 +107,7 @@ async function tick() {
       const text = applyTpl(tpl, e);
       await sock.sendMessage(jid, { text });
       await fsPatch(e._id, { waSent: true, waSentAt: new Date().toISOString() });
-      console.log('✔ اتبعتت رسالة إلى:', e.name, e.phone);
+      console.log('[SENT]', e.name, e.phone);
     }
   } catch (err) {
     console.log('خطأ في الدورة:', err.message);
@@ -117,43 +119,48 @@ async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
   sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
   sock.ev.on('creds.update', saveCreds);
-  if (!state.creds.registered) {
+  if (!state.creds.registered && !pairingRequested) {
+    pairingRequested = true;
     setTimeout(async () => {
       try {
         let clean = '';
         if (existsSync('number.txt')) clean = readFileSync('number.txt', 'utf8').replace(/\D/g, '');
         if (clean) {
           const code = await sock.requestPairingCode(clean);
-          console.log('\n===== كود الربط: ' + code + ' =====');
-          console.log('في واتساب الرقم ده: الإعدادات ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب الكود\n');
+          console.log('\n===== PAIRING CODE: ' + code + ' =====');
+          console.log('WhatsApp -> Settings -> Linked devices -> Link a device -> Link with phone number, then enter the code.\n');
         } else {
-          console.log('حط رقم الواتساب اللي هيبعت في ملف number.txt و شغّل من جديد');
+          console.log('number.txt is missing or empty');
         }
-      } catch (e) { console.log('مشكلة في كود الربط:', e.message); }
+      } catch (e) { console.log('Pairing code error:', e.message); }
     }, 3000);
   }
   sock.ev.on('connection.update', (u) => {
     const { connection, lastDisconnect, qr } = u;
     if (qr) {
-      console.log('\n===== امسح الكود ده من واتساب الرقم اللي هيبعت (الأجهزة المرتبطة) =====\n');
+      console.log('\n===== QR (only if you prefer scanning) =====\n');
       qrcode.generate(qr, { small: true });
     }
     if (connection === 'open') {
       connected = true;
-      console.log('\n✅ المحرك متصل بالواتساب وشغال — بيراقب الطلبات الجديدة\n');
+      console.log('\n[OK] Engine connected to WhatsApp and watching for new requests.\n');
     }
     if (connection === 'close') {
       connected = false;
       const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output ? lastDisconnect.error.output.statusCode : null;
+      if (!state.creds.registered) {
+        console.log('\n[STOP] Pairing code expired before it was entered. Run the engine again when you are ready to enter the code.\n');
+        process.exit(0);
+      }
       if (code !== DisconnectReason.loggedOut) {
-        console.log('الاتصال اتقطع — بنعيد الاتصال...');
+        console.log('Connection closed — reconnecting...');
         setTimeout(start, 3000);
       } else {
-        console.log('❌ الرقم اتفصل من الأجهزة المرتبطة — امسح مجلد auth وشغّل من جديد');
+        console.log('[X] Logged out. Delete the auth folder and run again.');
       }
     }
   });
-  setInterval(tick, POLL_MS);
+  if (!timerStarted) { timerStarted = true; setInterval(tick, POLL_MS); }
 }
 
 start();
