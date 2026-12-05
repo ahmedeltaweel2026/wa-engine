@@ -3,7 +3,7 @@
 import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
-import readline from 'node:readline';
+import { readFileSync, existsSync } from 'node:fs';
 
 const API_KEY = 'AIzaSyCftEdSY2LSpkiMBZ-Y7FNiRaItcRkE3no';
 const PROJECT = 'agenda-estedaa';
@@ -120,13 +120,14 @@ async function start() {
   if (!state.creds.registered) {
     setTimeout(async () => {
       try {
-        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-        const num = await new Promise(res => rl.question('\nاكتب رقم الواتساب اللي هيبعت (بصيغة دولية من غير +، مثال 201xxxxxxxxx): ', a => { rl.close(); res(a); }));
-        const clean = String(num || '').replace(/\D/g, '');
+        let clean = '';
+        if (existsSync('number.txt')) clean = readFileSync('number.txt', 'utf8').replace(/\D/g, '');
         if (clean) {
           const code = await sock.requestPairingCode(clean);
           console.log('\n===== كود الربط: ' + code + ' =====');
           console.log('في واتساب الرقم ده: الإعدادات ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب الكود\n');
+        } else {
+          console.log('حط رقم الواتساب اللي هيبعت في ملف number.txt و شغّل من جديد');
         }
       } catch (e) { console.log('مشكلة في كود الربط:', e.message); }
     }, 3000);
