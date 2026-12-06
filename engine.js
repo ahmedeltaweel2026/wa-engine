@@ -2,6 +2,9 @@
 // بيراقب طلبات «الإشارات» الجديدة ويبعت رسالة الاستدعاء على واتساب لوحده
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
+import QRCodeImg from 'qrcode';
+import http from 'node:http';
+import { networkInterfaces } from 'node:os';
 import pino from 'pino';
 import { readFileSync, existsSync } from 'node:fs';
 
@@ -85,8 +88,33 @@ function todayStr() {
 let sock = null;
 let connected = false;
 let busy = false;
-let pairingRequested = false;
 let timerStarted = false;
+let currentQr = '';
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (connected) {
+    res.end('<html><body style="background:#111;color:#7f7;font-family:sans-serif;text-align:center;padding-top:40px"><h2>Connected to WhatsApp</h2></body></html>');
+    return;
+  }
+  if (!currentQr) {
+    res.end('<html><meta http-equiv="refresh" content="3"><body style="background:#111;color:#eee;font-family:sans-serif;text-align:center;padding-top:40px">Waiting for QR...</body></html>');
+    return;
+  }
+  try {
+    const img = await QRCodeImg.toDataURL(currentQr, { width: 340 });
+    res.end('<html><meta http-equiv="refresh" content="15"><body style="background:#111;color:#eee;font-family:sans-serif;text-align:center;padding-top:24px"><h3>Scan with WhatsApp Business (spare phone)</h3><img src="' + img + '" style="background:#fff;padding:10px;border-radius:10px"></body></html>');
+  } catch (e) { res.end('QR error'); }
+});
+server.listen(8080, () => {
+  console.log('QR page is ready — open one of these on your OTHER phone:');
+  const nets = networkInterfaces();
+  for (const name in nets) {
+    for (const n of nets[name] || []) {
+      if (n.family === 'IPv4' && !n.internal) console.log('  http://' + n.address + ':8080');
+    }
+  }
+});
 
 async function tick() {
   if (!connected || busy) return;
@@ -127,41 +155,29 @@ async function start() {
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
-    if (connection === 'connecting' && !state.creds.registered && !pairingRequested) {
-      pairingRequested = true;
-      await new Promise(r => setTimeout(r, 1500));
-      try {
-        let clean = '';
-        if (existsSync('number.txt')) clean = readFileSync('number.txt', 'utf8').replace(/\D/g, '');
-        if (clean) {
-          const code = await sock.requestPairingCode(clean);
-          console.log('\n===== PAIRING CODE: ' + code + ' =====');
-          console.log('WhatsApp -> Settings -> Linked devices -> Link a device -> Link with phone number, then enter the code.\n');
-        } else {
-          console.log('number.txt is missing or empty');
-        }
-      } catch (e) { console.log('Pairing code error:', e.message); }
-    }
     if (qr) {
-      console.log('\n===== QR (only if you prefer scanning) =====\n');
+      currentQr = qr;
+      console.log('\n===== New QR is ready on the QR page =====\n');
       qrcode.generate(qr, { small: true });
     }
     if (connection === 'open') {
       connected = true;
+      currentQr = '';
       console.log('\n[OK] Engine connected to WhatsApp and watching for new requests.\n');
     }
     if (connection === 'close') {
       connected = false;
       const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output ? lastDisconnect.error.output.statusCode : null;
-      if (!state.creds.registered) {
-        console.log('\n[STOP] Connection closed before pairing finished. Close code: ' + code + '\n');
+      if (code === DisconnectReason.loggedOut) {
+        console.log('[X] Logged out. Delete the auth folder and run again.');
         process.exit(0);
       }
-      if (code !== DisconnectReason.loggedOut) {
-        console.log('Connection closed — reconnecting...');
+      if (!state.creds.registered) {
+        console.log('QR expired or closed (code ' + code + ') — refreshing...');
         setTimeout(start, 3000);
       } else {
-        console.log('[X] Logged out. Delete the auth folder and run again.');
+        console.log('Connection closed — reconnecting...');
+        setTimeout(start, 3000);
       }
     }
   });
