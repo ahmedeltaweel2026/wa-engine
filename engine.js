@@ -119,9 +119,11 @@ async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
   sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
   sock.ev.on('creds.update', saveCreds);
-  if (!state.creds.registered && !pairingRequested) {
-    pairingRequested = true;
-    setTimeout(async () => {
+  sock.ev.on('connection.update', async (u) => {
+    const { connection, lastDisconnect, qr } = u;
+    if (connection === 'connecting' && !state.creds.registered && !pairingRequested) {
+      pairingRequested = true;
+      await new Promise(r => setTimeout(r, 1500));
       try {
         let clean = '';
         if (existsSync('number.txt')) clean = readFileSync('number.txt', 'utf8').replace(/\D/g, '');
@@ -133,10 +135,7 @@ async function start() {
           console.log('number.txt is missing or empty');
         }
       } catch (e) { console.log('Pairing code error:', e.message); }
-    }, 3000);
-  }
-  sock.ev.on('connection.update', (u) => {
-    const { connection, lastDisconnect, qr } = u;
+    }
     if (qr) {
       console.log('\n===== QR (only if you prefer scanning) =====\n');
       qrcode.generate(qr, { small: true });
@@ -149,7 +148,7 @@ async function start() {
       connected = false;
       const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output ? lastDisconnect.error.output.statusCode : null;
       if (!state.creds.registered) {
-        console.log('\n[STOP] Pairing code expired before it was entered. Run the engine again when you are ready to enter the code.\n');
+        console.log('\n[STOP] Connection closed before pairing finished. Close code: ' + code + '\n');
         process.exit(0);
       }
       if (code !== DisconnectReason.loggedOut) {
