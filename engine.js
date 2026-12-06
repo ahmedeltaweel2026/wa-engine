@@ -1,6 +1,6 @@
 // محرك واتساب الإشارات — يشتغل على Termux
 // بيراقب طلبات «الإشارات» الجديدة ويبعت رسالة الاستدعاء على واتساب لوحده
-import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import { readFileSync, existsSync } from 'node:fs';
@@ -117,7 +117,13 @@ async function tick() {
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
-  sock = makeWASocket({ auth: state, version: [2, 3000, 1023456789], logger: pino({ level: 'silent' }) });
+  let waVersion = [2, 3000, 1023456789];
+  try {
+    const latest = await fetchLatestBaileysVersion();
+    if (latest && latest.version) waVersion = latest.version;
+  } catch (e) { /* use fallback version */ }
+  console.log('WA version:', waVersion.join('.'));
+  sock = makeWASocket({ auth: state, version: waVersion, logger: pino({ level: 'silent' }) });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
