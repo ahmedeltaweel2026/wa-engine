@@ -117,7 +117,7 @@ async function tick() {
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
-  sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
+  sock = makeWASocket({ auth: state, version: [2, 3000, 1023456789], logger: pino({ level: 'silent' }) });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
